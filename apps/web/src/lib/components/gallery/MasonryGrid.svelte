@@ -17,20 +17,24 @@
     transitionSource?: NonNullable<App.PageState['transitionSource']>;
   } = $props();
   let grid: HTMLElement;
+  let observer: ResizeObserver | undefined;
   function layout() {
     if (!grid) return;
     for (const item of grid.children) {
       const element = item as HTMLElement;
-      const ratio = Number(element.dataset.ratio ?? 1);
-      const width = element.getBoundingClientRect().width;
-      const span = Math.ceil((width * ratio + 76 + 16) / 12);
-      element.style.gridRowEnd = `span ${span}`;
+      const height = element.getBoundingClientRect().height;
+      element.style.gridRowEnd = `span ${Math.ceil(height)}`;
+      observer?.observe(element);
     }
   }
   onMount(() => {
-    const observer = new ResizeObserver(() => requestAnimationFrame(layout));
+    observer = new ResizeObserver(() => requestAnimationFrame(layout));
     observer.observe(grid);
-    return () => observer.disconnect();
+    layout();
+    return () => {
+      observer?.disconnect();
+      observer = undefined;
+    };
   });
   $effect(() => {
     items.length;
@@ -39,25 +43,24 @@
 </script>
 
 <div class="masonry" bind:this={grid}>
-  {#each items as artifact, index (artifact.id)}<div
-      class="cell"
-      use:revealOnScroll={index % 6}
-      data-ratio={artifact.image ? artifact.image.height / artifact.image.width : 1.15}
-    >
+  {#each items as artifact, index (artifact.id)}<div class="cell" use:revealOnScroll={index % 6}>
       <ArtifactCard {artifact} eager={index < 2} {onopen} {transitionSource} />
     </div>{/each}
 </div>
 
 <style>
   .masonry {
+    --column-gap: 1rem;
+    --row-gap: 0.5rem;
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-auto-rows: 4px;
-    gap: 8px 16px;
+    grid-auto-rows: 1px;
+    column-gap: var(--column-gap);
     align-items: start;
   }
   .cell {
     min-width: 0;
+    padding-bottom: var(--row-gap);
   }
   @media (max-width: 1350px) {
     .masonry {
@@ -76,8 +79,9 @@
   }
   @media (max-width: 600px) {
     .masonry {
+      --column-gap: 0.625rem;
+      --row-gap: 0.375rem;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px 10px;
     }
   }
   @media (max-width: 330px) {
