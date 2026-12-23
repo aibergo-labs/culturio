@@ -6,3 +6,4 @@ dist
 coverage
 pnpm-lock.yaml
 scripts/ingestion/reports
+.agents/

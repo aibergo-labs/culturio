@@ -18,6 +18,8 @@ const allowedImageHosts: Record<IngestionJob['source'], string[]> = {
   met: ['metmuseum.org'],
   smithsonian: ['si.edu']
 };
+const imageRedirectStatuses = new Set([301, 302, 303, 307, 308]);
+const maxImageRedirects = 5;
 const variants = [
   { name: 'thumbnail', width: 320 },
   { name: 'medium', width: 640 },
@@ -170,6 +172,36 @@ async function readArtifact(env: IngestionEnv, key: string): Promise<Artifact> {
   return normalizedArtifactSchema.parse(await object.json());
 }
 
+async function fetchAllowedImage(url: URL, source: IngestionJob['source']): Promise<Response> {
+  let current = url;
+  for (let redirects = 0; ; redirects += 1) {
+    if (
+      current.protocol !== 'https:' ||
+      current.username ||
+      current.password ||
+      !allowedImageHosts[source].some(
+        (host) => current.hostname === host || current.hostname.endsWith(`.${host}`)
+      )
+    ) {
+      throw new PermanentIngestionError(`Image host is not allowed: ${current.hostname}`);
+    }
+    const response = await fetch(current, { redirect: 'manual' });
+    if (!imageRedirectStatuses.has(response.status)) return response;
+    if (redirects >= maxImageRedirects) {
+      await response.body?.cancel();
+      throw new PermanentIngestionError('Image redirect limit exceeded');
+    }
+    const location = response.headers.get('location');
+    await response.body?.cancel();
+    if (!location) throw new PermanentIngestionError('Image redirect has no location');
+    try {
+      current = new URL(location, current);
+    } catch {
+      throw new PermanentIngestionError('Image redirect location is invalid');
+    }
+  }
+}
+
 async function processImages(
   env: IngestionEnv,
   job: IngestionJob,
@@ -180,17 +212,7 @@ async function processImages(
     if (!image.license.redistributionAllowed) continue;
     try {
       const url = new URL(image.sourceUrl);
-      if (
-        url.protocol !== 'https:' ||
-        url.username ||
-        url.password ||
-        !allowedImageHosts[job.source].some(
-          (host) => url.hostname === host || url.hostname.endsWith(`.${host}`)
-        )
-      ) {
-        throw new PermanentIngestionError(`Image host is not allowed: ${url.hostname}`);
-      }
-      const response = await fetch(url, { redirect: 'manual' });
+      const response = await fetchAllowedImage(url, job.source);
       if (!response.ok) {
         if (response.status === 408 || response.status === 429 || response.status >= 500) {
           throw new Error(`Image download returned ${response.status}`);
