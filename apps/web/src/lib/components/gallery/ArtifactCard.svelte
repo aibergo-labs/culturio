@@ -19,6 +19,11 @@
     transitionSource?: NonNullable<App.PageState['transitionSource']>;
   } = $props();
   let loaded = $state(false);
+  let aspectRatio = $derived(
+    artifact.image
+      ? Math.min(Math.max(artifact.image.width / artifact.image.height, 2 / 3), 3 / 2)
+      : 4 / 5
+  );
   let transitionActive = $derived(
     page.state.transitionArtifactId === artifact.id &&
       page.state.transitionSource === transitionSource
@@ -55,10 +60,7 @@
   }
 </script>
 
-<article
-  class="group"
-  data-ratio={artifact.image ? artifact.image.height / artifact.image.width : 1.15}
->
+<article class="group">
   <a
     id={`artifact-${artifact.id}`}
     href={`/artifacts/${artifact.slug}`}
@@ -72,9 +74,7 @@
         ? `image-${artifact.id}`
         : undefined}
       style:contain={transitionActive ? 'layout' : undefined}
-      style:aspect-ratio={artifact.image
-        ? `${artifact.image.width}/${artifact.image.height}`
-        : '4/5'}
+      style:aspect-ratio={aspectRatio}
     >
       {#if artifact.image}<img
           class:loaded
