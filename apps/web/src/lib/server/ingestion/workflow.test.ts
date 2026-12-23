@@ -130,6 +130,50 @@ describe('IngestionWorkflow', () => {
     expect(env.IMAGES.input).toHaveBeenCalledTimes(3);
   });
 
+  it('downloads images through redirects that stay within the allowed museum hosts', async () => {
+    const { workflow, event, env, steps } = setup();
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('collectionapi.metmuseum.org')) return Response.json(metRecord);
+      if (url === 'https://images.metmuseum.org/object.jpg') {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://images2.metmuseum.org/object.jpg' }
+        });
+      }
+      expect(url).toBe('https://images2.metmuseum.org/object.jpg');
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        headers: { 'content-type': 'image/jpeg' }
+      });
+    });
+
+    await workflow.run(event, steps as never);
+
+    expect(env.IMAGES.input).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('images2.'))).toBe(
+      true
+    );
+  });
+
+  it('rejects redirects that leave the allowed museum hosts', async () => {
+    const { workflow, event, env, steps } = setup();
+    const requested: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.includes('collectionapi.metmuseum.org')) return Response.json(metRecord);
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://untrusted.example/object.jpg' }
+      });
+    });
+
+    await workflow.run(event, steps as never);
+
+    expect(env.IMAGES.input).not.toHaveBeenCalled();
+    expect(requested).not.toContain('https://untrusted.example/object.jpg');
+  });
+
   it('sends permanently invalid source records to the dead-letter queue', async () => {
     const { workflow, event, env, steps } = setup();
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ objectID: 'invalid' }));
